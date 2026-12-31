@@ -45,6 +45,7 @@ if [[ ! -r /etc/os-release ]]; then
   fail "Cannot identify the operating system; refusing installation."
   exit 1
 fi
+# shellcheck disable=SC1091
 . /etc/os-release
 if [[ "${ID:-}" != "debian" || "${VERSION_ID:-}" != "13" ]]; then
   fail "This release is tested only on Debian 13 (Trixie). Detected: ${PRETTY_NAME:-unknown}."
