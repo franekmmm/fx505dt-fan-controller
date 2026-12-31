@@ -12,7 +12,6 @@ import argparse
 import csv
 import fcntl
 import glob
-import html
 import http.server
 import json
 import logging
@@ -246,7 +245,7 @@ def print_startup_banner(profile_hint: Optional[str], dry_run: bool) -> None:
     line(mode, green)
     print(f"{cyan}├────────────────────────────────────────────────────────────┤{reset}")
     line("Profile: " + (profile_hint or "saved profile (loaded after safety checks)"))
-    log_mode = "friendly (default)" if LOG_VERBOSITY == 0 else f"standard (-v 1)" if LOG_VERBOSITY == 1 else "debug (-v 2)"
+    log_mode = "friendly (default)" if LOG_VERBOSITY == 0 else "standard (-v 1)" if LOG_VERBOSITY == 1 else "debug (-v 2)"
     line("Logs: " + log_mode)
     line("Dashboard: not started during dry run" if dry_run else
          f"Dashboard: http://127.0.0.1:{DEFAULT_DASHBOARD_PORT}/")
@@ -1724,6 +1723,7 @@ def run_controller(dry_run: bool, sample_limit: Optional[int], profile_override:
         return 2
 
     lock_fd: Optional[int] = None
+    ownership_marked = False
     if not dry_run:
         try:
             lock_fd = acquire_instance_lock()
@@ -1745,6 +1745,7 @@ def run_controller(dry_run: bool, sample_limit: Optional[int], profile_override:
             # Mark ownership before the first EC operation so systemd can run
             # recovery if this process is killed during initialization.
             mark_control_ownership()
+            ownership_marked = True
             # Establish a safe firmware/EC state before parsing user-editable
             # config. A malformed config must never leave a previous low-PWM
             # session active without an attempted safety hand-off.
@@ -2140,7 +2141,19 @@ def run_controller(dry_run: bool, sample_limit: Optional[int], profile_override:
         if server is not None:
             server.shutdown()
             server.server_close()
-        if not dry_run and has_control_ownership() and not os.environ.get("NOTIFY_SOCKET"):
+        if (
+            not dry_run
+            and ownership_marked
+            and has_control_ownership()
+            and not os.environ.get("NOTIFY_SOCKET")
+        ):
+            # Foreground process owns graceful recovery. Under systemd,
+            # ExecStopPost runs --auto-if-owned, including after an unexpected
+            # exit. Keep the marker if recovery fails so the next explicit
+            # recovery attempt can retry.
+            if restore_firmware_auto(settle_window=False):
+                clear_control_ownership()
+
             # Foreground process owns graceful recovery. Under systemd,
             # ExecStopPost runs --auto-if-owned, including after an unexpected
             # exit. Keep the marker if recovery fails so the next explicit

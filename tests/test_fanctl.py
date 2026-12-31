@@ -236,7 +236,6 @@ class DoctorOutputTests(unittest.TestCase):
         self.assertNotIn("\033[", output.getvalue())
 
 
-
 class PersistenceAndDashboardTests(unittest.TestCase):
     def test_dashboard_omits_redundant_curve_point_text(self):
         page = fanctl.DASHBOARD_HTML
@@ -473,7 +472,6 @@ class PersistenceAndDashboardTests(unittest.TestCase):
         self.assertEqual(found, [(123, "coolercontrold")])
         self.assertIn("may compete for ASUS EC control", captured.output[0])
 
-
     def test_manual_auto_refuses_to_write_when_competing_fan_manager_is_active(self):
         with mock.patch.object(fanctl.os, "geteuid", return_value=0), \
              mock.patch.object(fanctl, "detect_competing_fan_tools", return_value=[(4321, "coolercontrold")]), \
@@ -535,10 +533,14 @@ class PersistenceAndDashboardTests(unittest.TestCase):
         import os
         with tempfile.TemporaryDirectory() as td:
             lock_path = Path(td) / "lock"
+            marker_path = Path(td) / "owned"
+            marker_contents = "pid=999\nversion=previous-session\n"
+            marker_path.write_text(marker_contents, encoding="ascii")
             lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
             try:
                 with mock.patch.object(fanctl.os, "geteuid", return_value=0), \
                      mock.patch.object(fanctl, "acquire_instance_lock", return_value=lock_fd), \
+                     mock.patch.object(fanctl, "OWNERSHIP_MARKER", marker_path), \
                      mock.patch.object(fanctl, "check_model"), \
                      mock.patch.object(fanctl, "check_live_compatibility"), \
                      mock.patch.object(fanctl, "detect_competing_fan_tools", return_value=[(4321, "coolercontrold")]), \
@@ -546,6 +548,7 @@ class PersistenceAndDashboardTests(unittest.TestCase):
                     result = fanctl.run_controller(False, 1, "balanced", True)
                 self.assertEqual(result, 1)
                 restore.assert_not_called()
+                self.assertEqual(marker_path.read_text(encoding="ascii"), marker_contents)
             finally:
                 try:
                     os.close(lock_fd)
@@ -622,6 +625,8 @@ class PersistenceAndDashboardTests(unittest.TestCase):
                         mock.patch.object(fanctl, "set_fan_pwm"),
                         mock.patch.object(fanctl.time, "sleep", return_value=None),
                         mock.patch.dict(fanctl.os.environ, {}, clear=False),
+                        # Keep controller ownership state inside this test's temp directory.
+                        mock.patch.object(fanctl, "OWNERSHIP_MARKER", Path(td) / "owned"),
                     ]
                     active = [stack.enter_context(p) for p in patchers]
                     safety = active[7]
@@ -631,6 +636,7 @@ class PersistenceAndDashboardTests(unittest.TestCase):
                 payloads = [call.args[1] for call in status.call_args_list if len(call.args) > 1]
                 self.assertTrue(any(payload.get("mode") == "sensor-failsafe" for payload in payloads))
             finally:
+                # run_controller closes the lock descriptor in its finally block.
                 try:
                     os.close(lock_fd)
                 except OSError:
@@ -664,14 +670,18 @@ class EcRecoveryRegressionTests(unittest.TestCase):
 
     def test_reset_reloads_profile_before_ec_register_writes(self):
         events = []
+
         class RecordingPolicyPath:
             def __init__(self, path):
                 self.path = path
+
             def exists(self):
                 return True
+
             def write_text(self, text, encoding="ascii"):
                 events.append(("policy", text.strip()))
                 return self.path.write_text(text, encoding=encoding)
+
             def __str__(self):
                 return str(self.path)
 
@@ -680,9 +690,11 @@ class EcRecoveryRegressionTests(unittest.TestCase):
             policy_file = Path(td) / "throttle_thermal_policy"
             policy_file.write_text("1\n")
             fanctl.THERMAL_POLICY_FILE = RecordingPolicyPath(policy_file)
+
             def fake_acpi(expr, accepted=("0x0", "0x1")):
                 events.append(("acpi", expr))
                 return "0x1"
+
             with mock.patch.object(fanctl, "check_live_compatibility"), \
                  mock.patch.object(fanctl, "_acpi_call", side_effect=fake_acpi), \
                  mock.patch.object(fanctl, "read_ec_flags", return_value=(0xBC, 0xBD)), \
@@ -700,9 +712,11 @@ class EcRecoveryRegressionTests(unittest.TestCase):
         original = fanctl.THERMAL_POLICY_FILE
         with tempfile.TemporaryDirectory() as td:
             fanctl.THERMAL_POLICY_FILE = Path(td) / "missing-policy-file"
+
             def fake_acpi(expr, accepted=("0x0", "0x1")):
                 events.append(expr)
                 return "0x1"
+
             with mock.patch.object(fanctl, "check_live_compatibility"), \
                  mock.patch.object(fanctl, "_acpi_call", side_effect=fake_acpi), \
                  mock.patch.object(fanctl, "read_ec_flags", return_value=(0xBC, 0xBD)), \
@@ -780,13 +794,17 @@ class EcRecoveryRegressionTests(unittest.TestCase):
 
     def test_repair_does_not_call_ptp2_after_ec_writes(self):
         calls = []
+
         def fake_acpi(expr, accepted=("0x0", "0x1")):
             calls.append(expr)
             return "0x1"
+
         read_count = {"value": 0}
+
         def stable_after_first_read():
             read_count["value"] += 1
             return (0xFC, 0xFD) if read_count["value"] == 1 else (0xBC, 0xBD)
+
         original = fanctl.THERMAL_POLICY_FILE
         with tempfile.TemporaryDirectory() as td:
             policy_file = Path(td) / "throttle_thermal_policy"
@@ -881,9 +899,11 @@ class EcRecoveryRegressionTests(unittest.TestCase):
             policy_file.write_text("0\n")
             fanctl.THERMAL_POLICY_FILE = policy_file
             calls = []
+
             def fake_acpi(expr, accepted=("0x0", "0x1")):
                 calls.append(expr)
                 return "0x1"
+
             with mock.patch.object(fanctl, "check_live_compatibility"), \
                  mock.patch.object(fanctl, "_acpi_call", side_effect=fake_acpi), \
                  mock.patch.object(fanctl, "read_ec_flags", return_value=(0xBC, 0xBD)), \
@@ -892,8 +912,6 @@ class EcRecoveryRegressionTests(unittest.TestCase):
             self.assertEqual(policy_file.read_text(), "2\n")
             self.assertFalse(any("PTP2" in call for call in calls))
         fanctl.THERMAL_POLICY_FILE = original
-
-
 
     def test_run_controller_keeps_running_in_ec_failsafe_and_does_not_issue_low_pwm(self):
         import contextlib
@@ -930,6 +948,8 @@ class EcRecoveryRegressionTests(unittest.TestCase):
                         mock.patch.object(fanctl, "EC_CHECK_SECONDS", -1.0),
                         mock.patch.object(fanctl, "EC_FAULT_RETRY_SECONDS", -1.0),
                         mock.patch.object(fanctl, "EC_RETRY_SECONDS", -1.0),
+                        # Keep controller ownership state inside this test's temp directory.
+                        mock.patch.object(fanctl, "OWNERSHIP_MARKER", Path(td) / "owned"),
                     ]
                     active = [stack.enter_context(p) for p in patchers]
                     health = active[14]
