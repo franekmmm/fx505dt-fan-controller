@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.log
+*.csv
+*.tmp
+.git-sha256-backup/

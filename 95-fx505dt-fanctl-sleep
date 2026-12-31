@@ -1,0 +1,6 @@
+#!/bin/sh
+# Notify the daemon after resume. CLOCK_BOOTTIME detection is a fallback.
+set -eu
+[ "${1:-}" = "post" ] || exit 0
+systemctl kill --signal=USR1 --kill-who=main fx505dt-fanctl.service 2>/dev/null || true
+exit 0

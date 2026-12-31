@@ -1,0 +1,28 @@
+[Unit]
+Description=Adaptive fan control for ASUS TUF Gaming FX505DT
+Documentation=file:/usr/share/doc/fx505dt-fanctl/README.md
+After=systemd-modules-load.service
+Wants=systemd-modules-load.service
+ConditionPathExists=/proc/acpi/call
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 /usr/local/sbin/fx505dt-fanctl.py
+ExecStopPost=/usr/bin/python3 /usr/local/sbin/fx505dt-fanctl.py --auto-if-owned
+WatchdogSec=60
+TimeoutStartSec=180
+TimeoutStopSec=180
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGTERM
+RuntimeDirectory=fx505dt-fanctl
+RuntimeDirectoryMode=0755
+LogsDirectory=fx505dt-fanctl
+LogsDirectoryMode=0755
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
