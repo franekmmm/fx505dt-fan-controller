@@ -30,7 +30,19 @@ jobs:
         python-version:
           - "3.10"
           - "3.13"
-    
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Verify package
+        run: bash ./verify-package.sh
+
   lint:
     name: Lint (Ruff and ShellCheck)
     runs-on: ubuntu-latest
@@ -61,16 +73,3 @@ jobs:
           shellcheck uninstall.sh
           shellcheck 95-fx505dt-fanctl-sleep
           shellcheck verify-package.sh
-
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Verify package
-        run: bash ./verify-package.sh
